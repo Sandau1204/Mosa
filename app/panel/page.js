@@ -150,6 +150,7 @@ export default function PanelDashboard() {
                                     <span className="text-amber-400 text-[10px] md:text-xs flex items-center gap-1 whitespace-nowrap" title="Dấu sao cạnh tên thành viên đánh dấu người đã mời bot">
                                         <i className="ph-fill ph-star"></i> <span className="hidden sm:inline">Người mời bot</span>
                                     </span>
+                                    <span id="inviter-status" className="hidden text-amber-300 text-[10px] md:text-xs"></span>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <button onClick={() => {window.app.openServerInviteModal()}} className="bg-indigo-500 hover:bg-indigo-600 text-white text-[10px] md:text-xs font-medium py-1.5 px-2 md:px-3 rounded-lg flex items-center gap-1.5 transition-colors">

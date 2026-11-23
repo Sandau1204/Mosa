@@ -487,7 +487,7 @@ def api_server_members(guild_id):
         bot_member = guild.me
         bot_user = bot.user
         if not bot_member or not bot_member.joined_at or not bot_user:
-            return None
+            return None, None
         bot_joined_at = bot_member.joined_at
         try:
             entries = [
@@ -501,10 +501,10 @@ def api_server_members(guild_id):
                 'Cannot identify the bot inviter in guild %s: missing View Audit Log permission.',
                 guild_id
             )
-            return None
+            return None, 'missing_view_audit_log'
         except discord.HTTPException:
             app.logger.exception('Could not load audit logs for guild %s.', guild_id)
-            return None
+            return None, 'audit_log_unavailable'
 
         matching_entries = [
             entry for entry in entries
@@ -513,16 +513,21 @@ def api_server_members(guild_id):
             and abs((entry.created_at - bot_joined_at).total_seconds()) <= 600
         ]
         if not matching_entries:
-            return None
+            return None, None
         closest_entry = min(
             matching_entries,
             key=lambda entry: abs((entry.created_at - bot_joined_at).total_seconds())
         )
-        return str(closest_entry.user.id) if closest_entry.user else None
+        return (str(closest_entry.user.id), None) if closest_entry.user else (None, None)
 
-    inviter_id = run_coro(get_bot_inviter_id())
+    inviter_id, inviter_error = run_coro(get_bot_inviter_id())
+    displayed_members = guild.members[:100]
+    if inviter_id:
+        inviter_member = guild.get_member(int(inviter_id))
+        if inviter_member and all(member.id != inviter_member.id for member in displayed_members):
+            displayed_members = [inviter_member] + displayed_members[:99]
     members = []
-    for m in guild.members[:100]: # Giới hạn lấy 100 thành viên hiển thị
+    for m in displayed_members: # Giới hạn lấy 100 thành viên hiển thị
         role_name = m.top_role.name if m.top_role else "Member"
         members.append({
             'id': str(m.id),
@@ -533,7 +538,7 @@ def api_server_members(guild_id):
             'joined_at': m.joined_at.isoformat() if m.joined_at else None,
             'invited_bot': str(m.id) == inviter_id
         })
-    return jsonify(members)
+    return jsonify({'members': members, 'inviter_error': inviter_error})
 
 @app.route('/api/servers/<guild_id>/members/<member_id>/action', methods=['POST'])
 @owner_required

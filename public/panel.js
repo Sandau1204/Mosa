@@ -254,8 +254,20 @@ const app = {
         document.getElementById('detail-server-name').innerText = name;
         try {
             const res = await fetch(`/api/servers/${id}/members`);
-            const members = await res.json();
-            if (!res.ok) throw new Error(members.error || 'Không thể tải thành viên server.');
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Không thể tải thành viên server.');
+            const members = data.members;
+            const inviterStatus = document.getElementById('inviter-status');
+            if (data.inviter_error === 'missing_view_audit_log') {
+                inviterStatus.innerText = 'Bot cần quyền Xem Nhật ký kiểm toán để xác định người mời.';
+                inviterStatus.classList.remove('hidden');
+            } else if (data.inviter_error) {
+                inviterStatus.innerText = 'Không thể đọc Nhật ký kiểm toán để xác định người mời.';
+                inviterStatus.classList.remove('hidden');
+            } else {
+                inviterStatus.innerText = '';
+                inviterStatus.classList.add('hidden');
+            }
             const tbody = document.getElementById('member-list-tbody');
             tbody.innerHTML = '';
             members.forEach(m => {
