@@ -1046,7 +1046,7 @@ def api_music_action():
     if not guild:
         return jsonify({'success': False, 'error': 'Không tìm thấy Server.'})
     if not user_can_access_guild(guild_id_int):
-        return jsonify({'success': False, 'error': 'B?n kh�ng tham gia server n�y.'}), 403
+        return jsonify({'success': False, 'error': 'You are not a member of this server.'}), 403
     # Ủy quyền toàn bộ xử lý âm nhạc cho music.py thông qua Event 'web_music_action'
     try:
         bot_instance.loop.call_soon_threadsafe(
