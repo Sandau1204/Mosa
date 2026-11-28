@@ -1147,11 +1147,21 @@ class Music(commands.Cog):
         self.save_json(PLAYLIST_FILE, self.playlists); return True
     @app_commands.command(name="afk", description="[Admin] Bật/Tắt chế độ tự động rời kênh khi rảnh (24/7)")
     @app_commands.checks.has_permissions(administrator=True)
-    async def afk(self, interaction: discord.Interaction):
+    @app_commands.choices(action=[
+        app_commands.Choice(name="Bật/Tắt", value="toggle"),
+        app_commands.Choice(name="Status", value="status"),
+    ])
+    async def afk(self, interaction: discord.Interaction, action: str = "toggle"):
         await interaction.response.defer()
         gid = str(interaction.guild_id)
         if gid not in self.settings: self.settings[gid] = {}
         current_status = self.settings[gid].get("auto_leave", True)
+        if action == "status":
+            status_text = "BẬT" if current_status else "TẮT"
+            msg = f"ℹ️ Chế độ tự động rời kênh hiện đang: **{status_text}**"
+            if not current_status: msg += "\n(Bot sẽ ở lại kênh Voice 24/7 kể cả khi không có ai)"
+            await interaction.followup.send(msg)
+            return
         new_status = not current_status
         self.settings[gid]["auto_leave"] = new_status
         self.save_json(SETTINGS_FILE, self.settings)
