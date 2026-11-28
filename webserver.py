@@ -165,6 +165,28 @@ def owner_required(view):
     return wrapped
 
 
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get('user'):
+            return jsonify({'error': 'Vui lòng đăng nhập.'}), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def user_can_access_guild(guild_id):
+    user = session.get('user')
+    if not user:
+        return False
+    if is_bot_owner(user.get('id')):
+        return True
+    guild_ids = user.get('guild_ids')
+    if isinstance(guild_ids, list):
+        return str(guild_id) in {str(value) for value in guild_ids}
+    guild = bot_instance.get_guild(int(guild_id)) if bot_instance else None
+    return bool(guild and guild.get_member(int(user['id'])))
+
+
 # Bộ nhớ log thời gian thực
 realtime_logs = [
     {"time": datetime.datetime.now().strftime("%H:%M:%S"), "msg": "Web Panel đã được khởi động. Đang chờ kết nối với Bot...", "level": "info"}
@@ -395,12 +417,6 @@ def logout():
 def api_user():
     if 'user' not in session:
         return jsonify({'authenticated': False}), 401
-    owner_id = os.getenv('OWNER_ID')
-    if not owner_id or str(session['user'].get('id')) != str(owner_id):
-        return jsonify({
-            'authenticated': False,
-            'error': 'Tài khoản Discord này không có quyền quản trị panel.'
-        }), 403
     return jsonify({'authenticated': True, 'user': session['user']})
 
 # --- API Thống kê Bot ---
@@ -425,7 +441,7 @@ def api_stats():
 
 # --- API Quản lý Server & Thành viên ---
 @app.route('/api/servers')
-@owner_required
+@login_required
 def api_servers():
     if not bot_instance:
         return jsonify([])
@@ -443,7 +459,7 @@ def api_servers():
         if user_id and not is_owner:
             # Dùng cache của bot để xem người dùng này có nằm trong server không
             # Nếu get_member trả về None nghĩa là người dùng không ở trong server này -> Bỏ qua
-            if not member:
+            if not user_can_access_guild(g.id):
                 continue
         servers.append({
             'id': str(g.id),
@@ -455,12 +471,12 @@ def api_servers():
     return jsonify(servers)
 
 @app.route('/api/servers/<guild_id>/voice_channels')
-@owner_required
+@login_required
 def api_server_voice_channels(guild_id):
     if not bot_instance:
         return jsonify([])
     guild = bot_instance.get_guild(int(guild_id))
-    if not guild:
+    if not guild or not user_can_access_guild(guild.id):
         return jsonify([])
     member = guild.get_member(int(session['user']['id']))
     user_voice_channel = member.voice.channel if member and member.voice else None
@@ -1029,6 +1045,8 @@ def api_music_action():
     guild = bot_instance.get_guild(guild_id_int)
     if not guild:
         return jsonify({'success': False, 'error': 'Không tìm thấy Server.'})
+    if not user_can_access_guild(guild_id_int):
+        return jsonify({'success': False, 'error': 'B?n kh�ng tham gia server n�y.'}), 403
     # Ủy quyền toàn bộ xử lý âm nhạc cho music.py thông qua Event 'web_music_action'
     try:
         bot_instance.loop.call_soon_threadsafe(
