@@ -681,9 +681,8 @@ class Music(commands.Cog):
             voice_channel = voice_client.channel if voice_client else None
         if not voice_channel: return
         is_status_enabled = self.settings.get(str(guild_id), {}).get("status_enabled", False)
-        # When status tracking is enabled, an empty player state should leave
-        # the last song status in place instead of clearing the channel status.
-        if text is None and is_status_enabled: return
+        # Clearing is independent from whether song-status updates are enabled:
+        # stop/clear/disconnect must remove a stale music status either way.
         if text is not None and not is_status_enabled: return
         if isinstance(voice_channel, discord.VoiceChannel):
             try: await voice_channel.edit(status=text)
