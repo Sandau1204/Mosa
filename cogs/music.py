@@ -681,6 +681,9 @@ class Music(commands.Cog):
             voice_channel = voice_client.channel if voice_client else None
         if not voice_channel: return
         is_status_enabled = self.settings.get(str(guild_id), {}).get("status_enabled", False)
+        # When status tracking is enabled, an empty player state should leave
+        # the last song status in place instead of clearing the channel status.
+        if text is None and is_status_enabled: return
         if text is not None and not is_status_enabled: return
         if isinstance(voice_channel, discord.VoiceChannel):
             try: await voice_channel.edit(status=text)
@@ -1181,12 +1184,22 @@ class Music(commands.Cog):
         await interaction.followup.send(msg)
     @app_commands.command(name="channel_status", description="Bật/Tắt tính năng trạng thái kênh")
     @app_commands.checks.has_permissions(administrator=True)
-    async def channel_status(self, interaction: discord.Interaction):
+    @app_commands.choices(action=[
+        app_commands.Choice(name="Xem trạng thái", value="status"),
+        app_commands.Choice(name="Bật", value="enable"),
+        app_commands.Choice(name="Tắt", value="disable"),
+        app_commands.Choice(name="Bật/Tắt", value="toggle"),
+    ])
+    async def channel_status(self, interaction: discord.Interaction, action: str = "toggle"):
         await interaction.response.defer()
         guild_id = str(interaction.guild_id)
         if guild_id not in self.settings: self.settings[guild_id] = {}
         current_status = self.settings[guild_id].get("status_enabled", False)
-        new_status = not current_status
+        if action == "status":
+            status_text = "đang bật" if current_status else "đang tắt"
+            await interaction.followup.send(f"**Trạng thái kênh** hiện {status_text}.")
+            return
+        new_status = not current_status if action == "toggle" else action == "enable"
         self.settings[guild_id]["status_enabled"] = new_status
         self.save_json(SETTINGS_FILE, self.settings)
         status_text = "✅ Bật" if new_status else "❌ Tắt"

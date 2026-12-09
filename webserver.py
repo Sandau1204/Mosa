@@ -3,6 +3,7 @@ import asyncio
 import logging
 import re
 import secrets
+import threading
 import uuid
 from urllib.parse import urlencode
 from functools import wraps
@@ -187,16 +188,69 @@ def user_can_access_guild(guild_id):
     return bool(guild and guild.get_member(int(user['id'])))
 
 
-# Bộ nhớ log thời gian thực
-realtime_logs = [
-    {"time": datetime.datetime.now().strftime("%H:%M:%S"), "msg": "Web Panel đã được khởi động. Đang chờ kết nối với Bot...", "level": "info"}
-]
+# Nhật ký được lưu theo từng dòng JSON trong data/ để vẫn còn sau khi khởi động lại.
+LOG_LIMIT = 100
+DATA_FOLDER = os.getenv("DATA_FOLDER", "data")
+LOG_FOLDER = os.path.join(DATA_FOLDER, "logs")
+_log_lock = threading.Lock()
+LOG_LINE_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2})?) \[(INFO|WARN|ERROR)\] (.*)$")
+
+
+def _log_path_for_date(log_date):
+    return os.path.join(LOG_FOLDER, f"bot-{log_date:%Y-%m-%d}.txt")
+
+
+def _load_recent_logs():
+    try:
+        logs = []
+        for filename in sorted(os.listdir(LOG_FOLDER)):
+            if not filename.startswith("bot-") or not filename.endswith(".txt"):
+                continue
+            file_path = os.path.join(LOG_FOLDER, filename)
+            try:
+                with open(file_path, "r", encoding="utf-8") as log_file:
+                    for line in log_file:
+                        match = LOG_LINE_PATTERN.match(line.rstrip("\r\n"))
+                        if match:
+                            timestamp = datetime.datetime.fromisoformat(match.group(1))
+                            level = {"INFO": "info", "WARN": "warn", "ERROR": "error"}[match.group(2)]
+                            logs.append({"time": timestamp.strftime("%H:%M:%S"), "msg": match.group(3), "level": level})
+            except OSError:
+                logging.getLogger(__name__).exception("Could not read bot log file %s.", file_path)
+        return logs[-LOG_LIMIT:]
+    except FileNotFoundError:
+        return []
+    except OSError:
+        logging.getLogger(__name__).exception("Could not read bot log folder %s.", LOG_FOLDER)
+        return []
+
+
+realtime_logs = _load_recent_logs()
+if not realtime_logs:
+    realtime_logs.append({"time": datetime.datetime.now().strftime("%H:%M:%S"), "msg": "Web Panel đã được khởi động. Đang chờ kết nối với Bot...", "level": "info"})
 
 def add_log(message, level="info"):
-    time_str = datetime.datetime.now().strftime("%H:%M:%S")
-    realtime_logs.append({"time": time_str, "msg": message, "level": level})
-    if len(realtime_logs) > 100:
-        realtime_logs.pop(0)
+    now = datetime.datetime.now().astimezone()
+    entry = {"time": now.strftime("%H:%M:%S"), "msg": str(message), "level": level}
+    level_name = {"error": "ERROR", "warn": "WARN"}.get(level, "INFO")
+    safe_message = entry["msg"].replace("\r", "\\r").replace("\n", "\\n")
+    line = f"{now.isoformat(timespec='seconds')} [{level_name}] {safe_message}\n"
+    with _log_lock:
+        realtime_logs.append(entry)
+        if len(realtime_logs) > LOG_LIMIT:
+            del realtime_logs[:-LOG_LIMIT]
+        try:
+            os.makedirs(LOG_FOLDER, exist_ok=True)
+            log_path = _log_path_for_date(now.date())
+            is_new_file = not os.path.exists(log_path)
+            with open(log_path, "a", encoding="utf-8") as log_file:
+                if is_new_file:
+                    log_file.write(f"# Log file created/exported at {now.isoformat(timespec='seconds')}\n")
+                log_file.write(line)
+                log_file.flush()
+                os.fsync(log_file.fileno())
+        except OSError:
+            logging.getLogger(__name__).exception("Could not persist bot log under %s.", LOG_FOLDER)
 
 @app.route('/')
 def index():
@@ -843,9 +897,20 @@ def api_update_status():
 @owner_required
 def api_logs():
     if request.method == 'DELETE':
-        realtime_logs.clear()
+        with _log_lock:
+            realtime_logs.clear()
+            try:
+                os.makedirs(LOG_FOLDER, exist_ok=True)
+                # Clearing the panel's log history also clears saved daily log files.
+                for filename in os.listdir(LOG_FOLDER):
+                    if filename.startswith("bot-") and filename.endswith(".txt"):
+                        os.remove(os.path.join(LOG_FOLDER, filename))
+            except OSError:
+                logging.getLogger(__name__).exception("Could not clear saved logs under %s.", LOG_FOLDER)
+                return jsonify({'success': False, 'error': 'Could not clear persisted logs.'}), 500
         return jsonify({'success': True})
-    return jsonify(realtime_logs)
+    with _log_lock:
+        return jsonify(realtime_logs)
 
 @app.route('/api/servers/<guild_id>/text_channels')
 @owner_required
