@@ -38,10 +38,6 @@ jobs:
         run: |
           npm ci
           npm run build
-
-      - name: Copy file cookies vào thư mục vận hành
-        run: |
-          Copy-Item -Path "C:\Users\Administrator\Documents\cookies.txt" -Destination ".\cookies.txt" -Force
           
       - name: Cài đặt/Cập nhật thư viện Python
         run: |
