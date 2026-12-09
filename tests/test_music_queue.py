@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from cogs.music import Music
 
@@ -124,6 +124,39 @@ class MusicQueueTests(unittest.TestCase):
         self.assertEqual(self.music.shuffle_played[1], set())
         self.assertNotIn(1, self.music.requested_songs)
         self.assertTrue(self.music.force_skips[1])
+
+
+class MusicStopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stop_player_clears_queue_and_deletes_controller_message(self):
+        music = Music.__new__(Music)
+        current, upcoming = MusicQueueTests.song('current'), MusicQueueTests.song('upcoming')
+        controller_message = Mock()
+        controller_message.delete = AsyncMock()
+        voice_client = Mock()
+        guild = Mock(voice_client=voice_client)
+
+        music.queues = {1: [current, upcoming]}
+        music.current_songs = {1: current}
+        music.played_songs = {1: {id(current)}}
+        music.shuffle_modes = {1: False}
+        music.shuffle_played = {1: {id(current)}}
+        music.requested_songs = {1: upcoming}
+        music.force_skips = {}
+        music.manual_stops = {}
+        music.ui_messages = {1: controller_message}
+        music.bot = Mock()
+        music.bot.get_guild.return_value = guild
+        music.update_channel_status = AsyncMock()
+
+        await music.stop_player(1)
+
+        self.assertEqual(music.queues[1], [])
+        self.assertNotIn(1, music.current_songs)
+        self.assertNotIn(1, music.requested_songs)
+        self.assertNotIn(1, music.ui_messages)
+        self.assertTrue(music.manual_stops[1])
+        controller_message.delete.assert_awaited_once_with()
+        voice_client.stop.assert_called_once_with()
 
 
 if __name__ == '__main__':

@@ -943,12 +943,20 @@ class Music(commands.Cog):
         if guild_id not in self.active_tasks or self.active_tasks[guild_id].done():
             self.active_tasks[guild_id] = asyncio.create_task(self.player_loop(guild_id, channel))
     async def stop_player(self, guild_id):
-        self.manual_stops[guild_id] = True; self.force_skips[guild_id] = True
-        self.requested_songs.pop(guild_id, None)
+        self.manual_stops[guild_id] = True
+        self.clear_queue(guild_id)
         if guild_id in self.current_songs: del self.current_songs[guild_id]
         await self.update_channel_status(guild_id, None)
         guild = self.bot.get_guild(guild_id)
         if guild and guild.voice_client: guild.voice_client.stop()
+        ui_message = self.ui_messages.pop(guild_id, None)
+        if ui_message:
+            try:
+                await ui_message.delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as error:
+                print(f"⚠️ Không thể xóa bảng điều khiển nhạc của server {guild_id}: {error}")
     async def skip_song(self, guild_id):
         self.force_skips[guild_id] = True; guild = self.bot.get_guild(guild_id)
         if guild and guild.voice_client and (guild.voice_client.is_playing() or guild.voice_client.is_paused()): guild.voice_client.stop()
